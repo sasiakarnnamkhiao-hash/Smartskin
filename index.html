@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Eoy Smart Skin Placer - No Crop Version</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        :root {
+            --miku-green: #39C5BB;
+            --glass-bg: rgba(255, 255, 255, 0.1);
+            --glass-border: rgba(255, 255, 255, 0.2);
+        }
+
+        body {
+            background: linear-gradient(135deg, #1a1a1a, #2c3e50);
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        /* ส่วนควบคุม - Glassmorphism Style */
+        .controls {
+            background: var(--glass-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--glass-border);
+            padding: 15px 25px;
+            border-radius: 20px;
+            margin-bottom: 20px;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+            position: sticky;
+            top: 10px;
+            z-index: 100;
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        input[type="number"], input[type="file"] {
+            background: rgba(255,255,255,0.1);
+            border: 1px solid var(--miku-green);
+            color: white;
+            padding: 8px;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+
+        button {
+            background: var(--miku-green);
+            border: none;
+            color: #000;
+            padding: 10px 20px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.3s;
+            font-size: 14px;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px var(--miku-green);
+        }
+
+        /* พื้นที่แสดงผลสกิน - แก้ไขเป็น Flexbox สำหรับการเรียงแบบยืดหยุ่น */
+        #capture-area {
+            background: transparent; /* พื้นหลังโปร่งแสงเพื่อให้เห็นภาพสกินชัดๆ */
+            padding: 5px; /* ลด Padding พื้นที่รอบๆ */
+            display: flex; /* ใช้ Flexbox แทน Grid */
+            flex-wrap: wrap; /* ให้รูปขึ้นแถวใหม่ได้ */
+            gap: 0px; /* ระยะห่างระหว่างรูปเป็น 0 เพื่อให้เรียงติดกันเป๊ะ */
+            width: fit-content;
+            max-width: 90vw; /* กำหนดความกว้างสูงสุดของพื้นที่เรียงรูป */
+            border: 2px dashed rgba(255,255,255,0.3); /* เส้นขอบบอกอาณาเขต */
+            border-radius: 8px;
+            overflow: hidden; /* ป้องกันรูปหลุดขอบ */
+        }
+
+        /* กล่องสกิน - ปรับใหม่ให้ขนาดตามรูป */
+        .skin-card {
+            background: transparent;
+            border: none;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            padding: 0;
+            margin: 0;
+            /* ความสูงถูกกำหนดโดย JS ตามค่า input */
+        }
+
+        .skin-card img {
+            height: 100%; /* บังคับความสูงเต็มกล่อง */
+            width: auto; /* ให้ความกว้างปรับตามอัตราส่วนรูป (No Crop) */
+            object-fit: contain; /* ป้องกันภาพเบี้ยวและรับประกันว่าเห็นครบรูป */
+        }
+
+        .delete-btn {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            background: rgba(255,0,0,0.8);
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 18px;
+            height: 18px;
+            font-size: 10px;
+            cursor: pointer;
+            display: none; /* ซ่อนตอนจะ Export */
+            z-index: 10;
+        }
+
+        .skin-card:hover .delete-btn {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>ความสูงแต่ละแถว (px): </label>
+            <input type="number" id="heightInput" value="150" min="50" max="500" step="10" onchange="updateSkinSize()">
+        </div>
+        <input type="file" id="imageInput" multiple accept="image/*">
+        <button onclick="downloadImage()">เซฟเป็นรูปภาพ</button>
+        <button onclick="clearAll()" style="background: #ff4d4d; color: white;">ล้างทั้งหมด</button>
+    </div>
+
+    <div id="capture-area">
+        </div>
+
+    <script>
+        const imageInput = document.getElementById('imageInput');
+        const captureArea = document.getElementById('capture-area');
+        const heightInput = document.getElementById('heightInput');
+
+        // ฟังก์ชันเปลี่ยนขนาดสกิน (กำหนดที่ความสูง)
+        function updateSkinSize() {
+            const skinCards = document.querySelectorAll('.skin-card');
+            skinCards.forEach(card => {
+                card.style.height = `${heightInput.value}px`;
+            });
+        }
+
+        // ฟังก์ชันอ่านไฟล์รูป
+        imageInput.addEventListener('change', function() {
+            const files = Array.from(this.files);
+            if (files.length === 0) return;
+            
+            files.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const div = document.createElement('div');
+                    div.className = 'skin-card';
+                    // กำหนดความสูงตามค่า input ปัจจุบัน
+                    div.style.height = `${heightInput.value}px`; 
+                    div.innerHTML = `
+                        <img src="${e.target.result}">
+                        <button class="delete-btn" onclick="this.parentElement.remove()">X</button>
+                    `;
+                    captureArea.appendChild(div);
+                }
+                reader.readAsDataURL(file);
+            });
+        });
+
+        // ฟังก์ชันเซฟเป็นรูปภาพ
+        function downloadImage() {
+            if(captureArea.children.length === 0) {
+                alert("ยังไม่มีสกินเลยเอย!");
+                return;
+            }
+
+            // ซ่อนปุ่มลบก่อนเซฟ
+            const deleteButtons = document.querySelectorAll('.delete-btn');
+            deleteButtons.forEach(btn => btn.style.display = 'none');
+            
+            // ซ่อนเส้นขอบบอกอาณาเขต
+            captureArea.style.border = 'none';
+
+            // ใช้ html2canvas Capture พื้นที่
+            html2canvas(document.querySelector("#capture-area"), {
+                backgroundColor: null, // ตั้งพื้นหลังโปร่งแสง (PNG) เพื่อเอาไปแปะบนป้ายขายได้ง่าย
+                scale: 2, // เพิ่มความชัด
+                logging: false,
+                useCORS: true 
+            }).then(canvas => {
+                const link = document.createElement('a');
+                link.download = `eoy-smart-skins-${new Date().getTime()}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                
+                // เอากลับมาแสดงเหมือนเดิม
+                deleteButtons.forEach(btn => btn.style.display = '');
+                captureArea.style.border = '2px dashed rgba(255,255,255,0.3)';
+            });
+        }
+
+        function clearAll() {
+            if(confirm("ลบรูปทั้งหมดใช่ไหมเอย?")) {
+                captureArea.innerHTML = '';
+            }
+        }
+    </script>
+</body>
+</html>
